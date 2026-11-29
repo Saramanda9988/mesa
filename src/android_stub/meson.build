@@ -1,6 +1,6 @@
 if with_android_stub
   stub_libs = []
-  lib_names = ['hardware', 'log', 'nativewindow', 'sync']
+  lib_names = ['log', 'nativewindow', 'sync']
 
   if with_libbacktrace
     lib_names += ['backtrace']
@@ -14,6 +14,14 @@ if with_android_stub
       install : false,
     )
   endforeach
+
+  stub_libs += static_library(
+    'hardware',
+    files('hardware_stub.cpp'),
+    include_directories : inc_include,
+    gnu_symbol_visibility : 'hidden',
+    install : false,
+  )
 
   dep_android = declare_dependency(
     link_with : stub_libs,
