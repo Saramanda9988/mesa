@@ -336,7 +336,11 @@ droid_create_surface(_EGLDisplay *disp, EGLint type, _EGLConfig *conf,
          ((strcmp(dri2_dpy->driver_name, "kms_swrast") == 0) ||
           (strcmp(dri2_dpy->driver_name, "swrast") == 0))
             ? GRALLOC_USAGE_SW_READ_OFTEN | GRALLOC_USAGE_SW_WRITE_OFTEN
-            : GRALLOC_USAGE_HW_RENDER;
+            : (strcmp(dri2_dpy->driver_name, "zink") == 0 &&
+               dri2_dpy->fd_render_gpu < 0)
+                 ? GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_SW_READ_OFTEN |
+                      GRALLOC_USAGE_SW_WRITE_RARELY
+                 : GRALLOC_USAGE_HW_RENDER;
 
       if (dri2_surf->base.ActiveRenderBuffer == EGL_SINGLE_BUFFER)
          dri2_surf->gralloc_usage |= dri2_dpy->front_rendering_usage;
@@ -1184,6 +1188,22 @@ dri2_initialize_android(_EGLDisplay *disp)
    if (!force_pure_swrast)
       device_opened = droid_open_device(disp, disp->Options.ForceSoftware);
 
+   if (!device_opened && !force_pure_swrast && disp->Options.Zink) {
+      dri2_dpy->driver_name = strdup("zink");
+      if (dri2_dpy->driver_name) {
+         dri2_dpy->loader_funcs = &droid_image_loader_funcs;
+         dri2_dpy->fd_render_gpu = -1;
+         dri2_detect_swrast_kopper(disp);
+
+         if (!dri2_create_screen(disp)) {
+            err = "DRI2: Failed to create zink screen";
+            goto cleanup;
+         }
+
+         device_opened = EGL_TRUE;
+      }
+   }
+
    if ((!device_opened && disp->Options.ForceSoftware) ||
        force_pure_swrast) {
       dri2_dpy->driver_name = strdup("swrast");
@@ -1207,7 +1227,8 @@ dri2_initialize_android(_EGLDisplay *disp)
 
    dri2_dpy->fd_display_gpu = dri2_dpy->fd_render_gpu;
 
-   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, false)) {
+   if (!dri2_dpy->pure_swrast &&
+       !dri2_setup_device(disp, dri2_dpy->fd_render_gpu < 0)) {
       err = "DRI2: failed to setup EGLDevice";
       goto cleanup;
    }

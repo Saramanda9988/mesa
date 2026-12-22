@@ -1644,7 +1644,11 @@ dri2_init_screen(struct dri_screen *screen, bool driver_name_is_inferred)
    screen->can_share_buffer = true;
 
 #ifdef HAVE_LIBDRM
-   if (pipe_loader_drm_probe_fd(&screen->dev, screen->fd, false))
+   if (screen->fd != -1 && pipe_loader_drm_probe_fd(&screen->dev, screen->fd, false))
+      pscreen = pipe_loader_create_screen(screen->dev, driver_name_is_inferred);
+#endif
+#ifdef HAVE_ZINK
+   if (!pscreen && screen->fd == -1 && pipe_loader_vk_probe_dri(&screen->dev))
       pscreen = pipe_loader_create_screen(screen->dev, driver_name_is_inferred);
 #endif
 
