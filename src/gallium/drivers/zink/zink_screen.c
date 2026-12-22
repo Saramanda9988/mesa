@@ -3513,7 +3513,15 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
 
    u_trace_state_init();
 
-   screen->loader_lib = util_dl_open(VK_LIBNAME);
+   const char *vk_libname = getenv("UMESHU_VULKAN_LIBRARY");
+   if (vk_libname && vk_libname[0] != '\0') {
+      screen->loader_lib = util_dl_open(vk_libname);
+      if (!screen->loader_lib && !screen->driver_name_is_inferred)
+         mesa_logw("ZINK: failed to load UMESHU_VULKAN_LIBRARY=%s, falling back to %s",
+                   vk_libname, VK_LIBNAME);
+   }
+   if (!screen->loader_lib)
+      screen->loader_lib = util_dl_open(VK_LIBNAME);
    if (!screen->loader_lib) {
       if (!screen->driver_name_is_inferred)
          mesa_loge("ZINK: failed to load "VK_LIBNAME);
