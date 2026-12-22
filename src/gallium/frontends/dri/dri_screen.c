@@ -48,6 +48,9 @@
 
 #ifdef HAVE_LIBDRM
 #include <xf86drm.h>
+#elif defined(__ANDROID__)
+#include "drm-uapi/drm.h"
+#include "drm-uapi/drm_fourcc.h"
 #endif
 #define MSAA_VISUAL_MAX_SAMPLES 32
 
@@ -641,7 +644,7 @@ dri_init_screen(struct dri_screen *screen,
    screen->has_reset_status_query = pscreen->caps.device_reset_status_query;
    screen->has_multibuffer = has_multibuffer;
 
-#ifdef HAVE_LIBDRM
+#if defined(HAVE_LIBDRM) || defined(__ANDROID__)
    unsigned dmabuf_caps = pscreen->caps.dmabuf;
    if (dmabuf_caps & DRM_PRIME_CAP_IMPORT)
       screen->dmabuf_import = true;

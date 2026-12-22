@@ -60,6 +60,9 @@
 #ifdef MAJOR_IN_SYSMACROS
 #include <sys/sysmacros.h>
 #endif
+#elif defined(__ANDROID__)
+#include "drm-uapi/drm.h"
+#include "drm-uapi/drm_fourcc.h"
 #endif
 
 static int num_screens = 0;
@@ -1192,7 +1195,7 @@ zink_init_screen_caps(struct zink_screen *screen)
    }
 
    caps->dmabuf =
-#if defined(HAVE_LIBDRM) && (DETECT_OS_LINUX || DETECT_OS_BSD)
+#if (defined(HAVE_LIBDRM) || defined(__ANDROID__)) && (DETECT_OS_LINUX || DETECT_OS_BSD)
       screen->info.have_KHR_external_memory_fd &&
       screen->info.have_EXT_external_memory_dma_buf &&
       screen->info.have_EXT_queue_family_foreign

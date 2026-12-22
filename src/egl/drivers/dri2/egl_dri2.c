@@ -41,6 +41,9 @@
 #ifdef HAVE_LIBDRM
 #include <xf86drm.h>
 #include "drm-uapi/drm_fourcc.h"
+#elif defined(__ANDROID__)
+#include "drm-uapi/drm.h"
+#include "drm-uapi/drm_fourcc.h"
 #endif
 #include <GL/gl.h>
 #include "mesa_interface.h"
@@ -641,7 +644,7 @@ dri2_setup_screen(_EGLDisplay *disp)
    struct pipe_screen *pscreen = screen->base.screen;
    unsigned int api_mask = screen->api_mask;
 
-#ifdef HAVE_LIBDRM
+#if defined(HAVE_LIBDRM) || defined(__ANDROID__)
    unsigned caps = pscreen->caps.dmabuf;
    dri2_dpy->has_dmabuf_import = (caps & DRM_PRIME_CAP_IMPORT) > 0;
    dri2_dpy->has_dmabuf_export = (caps & DRM_PRIME_CAP_EXPORT) > 0;
