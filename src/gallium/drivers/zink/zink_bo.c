@@ -155,6 +155,9 @@ bo_can_reclaim(struct zink_screen *screen, struct pb_buffer_lean *pbuf)
 {
    struct zink_bo *bo = zink_bo(pbuf);
 
+   if (unlikely(screen->device_lost))
+      return true;
+
    /* ensure that submit_count is checked to determine if the usage pointer is stale */
    if (!zink_bo_has_usage(bo)) {
       /* if (submit_count > 1) then the usage pointer is invalid */
@@ -1414,10 +1417,20 @@ zink_bo_init(struct zink_screen *screen)
    uint64_t total_mem = 0;
    for (uint32_t i = 0; i < screen->info.mem_props.memoryHeapCount; ++i)
       total_mem += screen->info.mem_props.memoryHeaps[i].size;
+   uint64_t max_cache_mem = total_mem / 8;
+   unsigned cache_usecs = 500000;
+#if DETECT_OS_ANDROID
+   /* Android UMA devices expose total RAM as a single heap; cap idle BO
+    * caching so Zink does not hoard >1 GiB of KGSL buffers under lmkd. */
+   const uint64_t android_max_cache = 128ull * 1024 * 1024;
+   if (max_cache_mem > android_max_cache)
+      max_cache_mem = android_max_cache;
+   cache_usecs = 250000;
+#endif
    /* Create managers. */
    pb_cache_init(&screen->pb.bo_cache, screen->info.mem_props.memoryTypeCount,
-                 500000, 1.5f, 0,
-                 total_mem / 8, offsetof(struct zink_bo, cache_entry), screen,
+                 cache_usecs, 1.5f, 0,
+                 max_cache_mem, offsetof(struct zink_bo, cache_entry), screen,
                  (void*)bo_destroy, (void*)bo_can_reclaim);
 
    if (!pb_slabs_init(&screen->pb.bo_slabs,

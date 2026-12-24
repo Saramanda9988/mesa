@@ -416,6 +416,19 @@ static struct zink_batch_state *
 find_screen_state(struct zink_screen *screen, struct zink_context *ctx)
 {
    struct zink_batch_state *bs = NULL;
+   if (unlikely(screen->device_lost)) {
+      simple_mtx_lock(&screen->active_batch_states_lock);
+      simple_mtx_lock(&screen->free_batch_states_lock);
+      for (struct zink_batch_state *i = screen->active_batch_states,
+           *j = i ? i->next : NULL; i; i = j, j = j ? j->next : NULL) {
+         reset_batch_state_internal(screen, i);
+         zink_batch_state_append(&screen->free_batch_states, &screen->last_free_batch_state, i);
+      }
+      screen->active_batch_states = NULL;
+      screen->last_active_batch_state = NULL;
+      simple_mtx_unlock(&screen->free_batch_states_lock);
+      simple_mtx_unlock(&screen->active_batch_states_lock);
+   }
    simple_mtx_lock(&screen->free_batch_states_lock);
    if (screen->free_batch_states) {
       bs = screen->free_batch_states;
@@ -439,6 +452,14 @@ find_completed_batch_state(struct zink_context *ctx)
    struct zink_batch_state *i = ctx->batch_states;
    while (i) {
       struct zink_batch_state *j = i->next;
+      if (unlikely(screen->device_lost)) {
+         if (i == ctx->last_batch_state || !util_queue_fence_is_signalled(&i->flush_completed))
+            break;
+         pop_batch_state(ctx);
+         reset_batch_state_ctx(ctx, i);
+         reset_batch_state_internal(screen, i);
+         return i;
+      }
       /* only a submitted state can be reused */
       if (i->fence.submitted &&
           /* a submitted state must have completed before it can be reused */
@@ -913,8 +934,28 @@ zink_end_batch(struct zink_context *ctx)
       zink_resource_reference(&ctx->swapchain, NULL);
    }
 
-   if (screen->device_lost)
+   if (screen->device_lost) {
+      hash_table_foreach(&bs->dmabuf_exports, entry) {
+         struct pipe_resource *pres = (void*)entry->key;
+         pipe_resource_reference(&pres, NULL);
+      }
+      _mesa_hash_table_clear(&bs->dmabuf_exports, NULL);
+      util_dynarray_foreach(&bs->fences, struct zink_tc_fence*, mfence)
+         (*mfence)->deferred_ctx = NULL;
+      mtx_lock(&bs->usage.mtx);
+      bs->fence.submitted = true;
+      bs->fence.completed = true;
+      mtx_unlock(&bs->usage.mtx);
+      while (ctx->batch_states && ctx->batch_states != ctx->last_batch_state &&
+             util_queue_fence_is_signalled(&ctx->batch_states->flush_completed)) {
+         struct zink_batch_state *old = ctx->batch_states;
+         pop_batch_state(ctx);
+         reset_batch_state_ctx(ctx, old);
+         reset_batch_state_internal(screen, old);
+         zink_batch_state_append(&ctx->free_batch_states, &ctx->last_free_batch_state, old);
+      }
       return;
+   }
 
    if (ctx->tc) {
       set_foreach(&bs->active_queries, entry)
